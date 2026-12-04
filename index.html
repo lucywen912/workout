@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>每日练习打卡</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="打卡">
+<meta name="theme-color" content="#ff5a36">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: friendly, quick, a home-workout habit tracker — no fuss.
+   IDEA: a wall calendar you stamp each day you move.
+   PICTURE: the month calendar itself, days filled in coral by minutes.
+   COLOUR and TYPE: white / deep ink, coral #ff5a36 stamps, soft peach support; Outfit numerals + system Chinese.
+   LAYOUT: one phone column: today's quick log on top, calendar below, list of the chosen day. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#16110f);--ink:light-dark(#1d1714,#f6eee9);--mut:light-dark(#7a6c65,#a8988f);
+--line:light-dark(#efe5df,#2d2420);--soft:light-dark(#fff1ea,#2a1c16);--acc:#ff5a36;--acc2:light-dark(#ffc2ad,#7a2e1d);--acc1:light-dark(#ffe1d6,#4a2218)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Outfit",-apple-system,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;overflow-x:clip}
+.wrap{max-width:560px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:32px;line-height:1.05;margin:4px 0 2px;font-weight:800}
+.sub{color:var(--mut);margin:0 0 18px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:20px}
+.st{background:var(--soft);border-radius:16px;padding:12px}
+.st b{display:block;font-size:28px;line-height:1.1;font-weight:800;white-space:nowrap}
+.st span{color:var(--mut);font-size:13px}
+.card{border:1.5px solid var(--line);border-radius:20px;padding:16px;margin-bottom:20px}
+.lab{font-size:14px;color:var(--mut);margin:0 0 8px;display:flex;justify-content:space-between;gap:8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+button,input{font:inherit;color:inherit}
+.chip{min-height:44px;padding:0 16px;border-radius:999px;border:1.5px solid var(--line);background:var(--bg);cursor:pointer}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+input{min-height:44px;font-size:16px;border:1.5px solid var(--line);border-radius:12px;padding:0 12px;background:var(--bg);width:100%}
+.row{display:flex;gap:8px;margin-bottom:14px}
+.row input.min{width:96px;flex:none}
+.go{width:100%;min-height:52px;border:0;border-radius:14px;background:var(--acc);color:#fff;font-size:18px;font-weight:700;cursor:pointer}
+.go:disabled{opacity:.4;cursor:default}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.cal-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.cal-h h2{font-size:22px;margin:0;font-weight:800}
+.nav{width:44px;height:44px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);cursor:pointer;font-size:20px}
+.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.wd{text-align:center;font-size:13px;color:var(--mut);padding-bottom:2px}
+.d{aspect-ratio:1;border:0;border-radius:12px;background:var(--soft);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:700;font-size:15px;line-height:1.1;padding:0}
+.d small{font-size:11px;font-weight:500;opacity:.85}
+.d.l1{background:var(--acc1)}.d.l2{background:var(--acc2)}.d.l3{background:var(--acc);color:#fff}
+.d.today{box-shadow:inset 0 0 0 2px var(--ink)}
+.d.sel{outline:3px solid var(--acc);outline-offset:1px}
+.d.fut{opacity:.35;cursor:default}
+.d.blank{visibility:hidden}
+.msum{color:var(--mut);font-size:14px;margin:12px 0 0}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+li:first-child{border-top:0}
+li .n{flex:1}
+li .m{font-weight:700;white-space:nowrap}
+.x{width:44px;height:44px;border:0;background:none;color:var(--mut);font-size:20px;cursor:pointer;border-radius:10px}
+.empty{color:var(--mut);padding:8px 0}
+.note{font-size:13px;color:var(--mut);text-align:center;margin-top:8px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:999px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>今天动了吗</h1>
+  <p class="sub" id="sub">选个运动，点个时长，就记好了</p>
+
+  <div class="stats">
+    <div class="st"><b id="sStreak">0</b><span>连续天数</span></div>
+    <div class="st"><b id="sMonth">0</b><span>本月练了几天</span></div>
+    <div class="st"><b id="sToday">0</b><span>今天分钟</span></div>
+  </div>
+
+  <section class="card" aria-label="记录">
+    <p class="lab"><span id="forDay">记到：今天</span></p>
+    <div class="chips" id="acts"></div>
+    <div class="row">
+      <input id="name" placeholder="或写个新的，比如：瑜伽" maxlength="30">
+    </div>
+    <p class="lab"><span>多久</span></p>
+    <div class="chips" id="mins"></div>
+    <button class="go" id="go" disabled>记下</button>
+  </section>
+
+  <section class="card" aria-label="日历">
+    <div class="cal-h">
+      <button class="nav" id="prev" aria-label="上个月">‹</button>
+      <h2 id="mTitle"></h2>
+      <button class="nav" id="next" aria-label="下个月">›</button>
+    </div>
+    <div class="grid" id="grid"></div>
+    <p class="msum" id="msum"></p>
+  </section>
+
+  <section class="card" aria-label="当天记录">
+    <p class="lab"><span id="listTitle">今天</span><span id="listTotal"></span></p>
+    <ul id="list"></ul>
+  </section>
+  <p class="note" id="sync">记录保存在这台设备上</p>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const key=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const parse=k=>{const[a,b,c]=k.split('-').map(Number);return new Date(a,b-1,c)};
+const DEF=['帕梅拉跳操','手臂+背','腿+臀','腹部','拉伸','快走'];
+const MINS=[10,15,20,30,45,60];
+
+let days={};          // 'YYYY-MM-DD' -> [{n,m,t}]
+let sel=key(new Date());
+let view=new Date();view.setDate(1);
+let pickN='',pickM=15;
+let db=null,uid=null,useLocal=true;
+
+function loadLocal(){try{days=JSON.parse(localStorage.getItem('workout-days')||'{}')}catch(e){days={}}}
+function saveLocal(){try{localStorage.setItem('workout-days',JSON.stringify(days))}catch(e){}}
+loadLocal();
+
+const tot=k=>(days[k]||[]).reduce((s,e)=>s+(+e.m||0),0);
+function recentActs(){
+  const seen=[];Object.keys(days).sort().reverse().forEach(k=>days[k].forEach(e=>{if(!seen.includes(e.n))seen.push(e.n)}));
+  DEF.forEach(a=>{if(!seen.includes(a))seen.push(a)});return seen.slice(0,8);
+}
+function lastMin(n){const ks=Object.keys(days).sort().reverse();for(const k of ks){const e=days[k].find(x=>x.n===n);if(e)return +e.m}return null}
+function dayLabel(k){const t=key(new Date());if(k===t)return '今天';const y=new Date();y.setDate(y.getDate()-1);if(k===key(y))return '昨天';const d=parse(k);return (d.getMonth()+1)+'月'+d.getDate()+'日'}
+
+function renderPick(){
+  $('acts').innerHTML=recentActs().map(a=>`<button class="chip" data-a="${esc(a)}" aria-pressed="${a===pickN}">${esc(a)}</button>`).join('');
+  $('mins').innerHTML=MINS.map(m=>`<button class="chip" data-m="${m}" aria-pressed="${m===pickM}">${m} 分钟</button>`).join('');
+  $('go').disabled=!pickN.trim();
+  $('go').textContent=pickN.trim()?`记下：${pickN.trim()} ${pickM} 分钟`:'记下';
+  $('forDay').textContent='记到：'+dayLabel(sel);
+}
+function renderStats(){
+  const t=new Date();let s=0,d=new Date(t);
+  if(!tot(key(d)))d.setDate(d.getDate()-1);
+  while(tot(key(d))>0){s++;d.setDate(d.getDate()-1)}
+  const p=key(t).slice(0,7);
+  $('sStreak').textContent=s;
+  $('sMonth').textContent=Object.keys(days).filter(k=>k.startsWith(p)&&tot(k)>0).length;
+  $('sToday').textContent=tot(key(t));
+}
+function renderCal(){
+  const y=view.getFullYear(),m=view.getMonth();
+  $('mTitle').textContent=y+'年'+(m+1)+'月';
+  const first=(new Date(y,m,1).getDay()+6)%7, n=new Date(y,m+1,0).getDate();
+  const today=key(new Date());
+  let h=['一','二','三','四','五','六','日'].map(w=>`<div class="wd">${w}</div>`).join('');
+  for(let i=0;i<first;i++)h+='<div class="d blank"></div>';
+  let cnt=0,sum=0;
+  for(let i=1;i<=n;i++){
+    const k=y+'-'+pad(m+1)+'-'+pad(i),v=tot(k),fut=k>today;
+    if(v){cnt++;sum+=v}
+    const lv=v===0?'':v<20?'l1':v<40?'l2':'l3';
+    h+=`<button class="d ${lv}${k===today?' today':''}${k===sel?' sel':''}${fut?' fut':''}" data-k="${k}" ${fut?'disabled':''} aria-label="${m+1}月${i}日 ${v?v+'分钟':'没练'}">${i}${v?`<small>${v}′</small>`:''}</button>`;
+  }
+  $('grid').innerHTML=h;
+  $('msum').textContent=cnt?`这个月练了 ${cnt} 天，一共 ${sum} 分钟`:'这个月还没有记录';
+  $('next').disabled=y===new Date().getFullYear()&&m===new Date().getMonth();
+}
+function renderList(){
+  const L=days[sel]||[];
+  $('listTitle').textContent=dayLabel(sel)+'练了什么';
+  $('listTotal').textContent=L.length?`共 ${tot(sel)} 分钟`:'';
+  $('list').innerHTML=L.length?L.map((e,i)=>`<li><span class="n">${esc(e.n)}</span><span class="m">${esc(e.m)} 分钟</span><button class="x" data-i="${i}" aria-label="删除 ${esc(e.n)}">×</button></li>`).join(''):'<li class="empty">还没有记录</li>';
+}
+function render(){renderPick();renderStats();renderCal();renderList()}
+
+let tt;function toast(s){$('toast').textContent=s;$('toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>$('toast').classList.remove('on'),1600)}
+
+const writing={};
+async function persist(k){
+  saveLocal();
+  if(useLocal||!db)return;
+  while(writing[k])await writing[k];
+  const ref=db.collection('data/users/'+uid).doc(k);
+  const L=days[k]||[];
+  writing[k]=(L.length?ref.set({items:L}):ref.delete()).catch(e=>{toast('没存上，稍后再试');console.warn(e)}).finally(()=>{writing[k]=null});
+  await writing[k];
+}
+
+$('acts').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;pickN=b.dataset.a;$('name').value='';const lm=lastMin(pickN);if(lm)pickM=lm;renderPick()});
+$('mins').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;pickM=+b.dataset.m;renderPick()});
+$('name').addEventListener('input',e=>{pickN=e.target.value;renderPick()});
+$('go').addEventListener('click',()=>{
+  const n=pickN.trim();if(!n)return;
+  days[sel]=[...(days[sel]||[]),{n,m:pickM,t:Date.now()}];
+  persist(sel);toast(`记好了 ✓ ${n} ${pickM} 分钟`);
+  pickN='';$('name').value='';render();
+});
+$('list').addEventListener('click',e=>{const b=e.target.closest('[data-i]');if(!b)return;
+  const L=[...(days[sel]||[])];L.splice(+b.dataset.i,1);
+  if(L.length)days[sel]=L;else delete days[sel];persist(sel);render()});
+$('grid').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(!b||b.disabled)return;sel=b.dataset.k;render()});
+$('prev').addEventListener('click',()=>{view.setMonth(view.getMonth()-1);renderCal()});
+$('next').addEventListener('click',()=>{view.setMonth(view.getMonth()+1);renderCal()});
+
+render();
+
+(async()=>{
+  try{
+    db=window.claude&&await window.claude.use('db');
+    const u=window.claude&&await window.claude.use('user');
+    uid=u&&await u.id();
+  }catch(e){db=null}
+  if(!db||!uid){$('sync').textContent='记录保存在这台设备上';return}
+  const timer=setTimeout(()=>{$('sync').textContent='暂时连不上，先存在本机'},10000);
+  db.collection('data/users/'+uid).onSnapshot(s=>{
+    if(!s.metadata.fromCache){clearTimeout(timer);$('sync').textContent='已同步，手机电脑都能看'}
+    const local=days;const next={};
+    s.docs.forEach(d=>{const v=d.data();if(v&&Array.isArray(v.items))next[d.id]=v.items.map(x=>({n:String(x.n||''),m:+x.m||0,t:x.t}))});
+    if(useLocal){useLocal=false;  // first load: push any device-only days up once
+      for(const k of Object.keys(local))if(!next[k]){next[k]=local[k];days=next;persist(k)}}
+    days=next;saveLocal();render();
+  },e=>{clearTimeout(timer);useLocal=true;$('sync').textContent='记录保存在这台设备上';console.warn(e)});
+})();
+}
+</script>
+</body>
+</html>
