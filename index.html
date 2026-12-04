@@ -61,6 +61,13 @@ li .m{font-weight:700;white-space:nowrap}
 .x{width:44px;height:44px;border:0;background:none;color:var(--mut);font-size:20px;cursor:pointer;border-radius:10px}
 .empty{color:var(--mut);padding:8px 0}
 .note{font-size:13px;color:var(--mut);text-align:center;margin-top:8px}
+.bk summary{cursor:pointer;font-weight:700;min-height:28px;list-style-position:inside}
+.hint{font-size:14px;color:var(--mut);margin:12px 0 8px}
+.bkrow{display:flex;flex-wrap:wrap;gap:8px}
+.sec{min-height:44px;padding:0 16px;border-radius:12px;border:1.5px solid var(--ink);background:var(--bg);cursor:pointer;display:inline-flex;align-items:center;font-size:15px}
+.sec.wide{width:100%;justify-content:center;margin-top:8px}
+.file{position:relative;overflow:hidden}.file input{position:absolute;inset:0;opacity:0;cursor:pointer}
+textarea{width:100%;font:14px/1.4 ui-monospace,monospace;border:1.5px solid var(--line);border-radius:12px;padding:10px;background:var(--bg);color:var(--ink);margin-top:10px;font-size:16px}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:999px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.on{opacity:1}
 @media(prefers-reduced-motion:reduce){.toast{transition:none}}
@@ -102,6 +109,20 @@ li .m{font-weight:700;white-space:nowrap}
     <p class="lab"><span id="listTitle">今天</span><span id="listTotal"></span></p>
     <ul id="list"></ul>
   </section>
+  <details class="card bk" id="bk">
+    <summary>备份 / 恢复</summary>
+    <p class="hint">记录只存在这个浏览器里。想换设备，或者怕记录丢了，就备份一下。</p>
+    <div class="bkrow">
+      <button class="sec" id="bkDown">下载备份文件</button>
+      <button class="sec" id="bkCopy">复制备份文字</button>
+    </div>
+    <p class="hint">恢复：选择备份文件，或者把备份文字粘贴到下面。会和现有记录合并，不会覆盖。</p>
+    <div class="bkrow">
+      <label class="sec file">选择备份文件<input type="file" id="bkFile" accept=".json,application/json,text/plain"></label>
+    </div>
+    <textarea id="bkText" rows="3" placeholder="在这里粘贴备份文字"></textarea>
+    <button class="sec wide" id="bkRestore">从文字恢复</button>
+  </details>
   <p class="note" id="sync">记录保存在这台设备上</p>
 </div>
 <div class="toast" id="toast" role="status"></div>
@@ -206,6 +227,40 @@ $('prev').addEventListener('click',()=>{view.setMonth(view.getMonth()-1);renderC
 $('next').addEventListener('click',()=>{view.setMonth(view.getMonth()+1);renderCal()});
 
 render();
+
+// ---- backup / restore ----
+const dump=()=>JSON.stringify({app:'workout-days',v:1,days});
+$('bkDown').addEventListener('click',()=>{
+  const b=new Blob([dump()],{type:'application/json'}),a=document.createElement('a');
+  a.href=URL.createObjectURL(b);a.download='健身打卡备份-'+key(new Date())+'.json';
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  toast('备份文件已下载');
+});
+$('bkCopy').addEventListener('click',async()=>{
+  const s=dump();
+  try{await navigator.clipboard.writeText(s);toast('已复制，可以发给自己');}
+  catch(e){$('bkText').value=s;$('bkText').select();toast('请手动复制下面的文字')}
+});
+function restore(s){
+  let o;try{o=JSON.parse(s.trim())}catch(e){toast('备份内容不对，请检查');return}
+  const src=o&&o.days&&typeof o.days==='object'?o.days:o;
+  let added=0;const touched=[];
+  for(const k of Object.keys(src||{})){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(k)||!Array.isArray(src[k]))continue;
+    const cur=days[k]||[];
+    const sig=e=>e.n+'|'+e.m+'|'+(e.t||'');
+    const have=new Set(cur.map(sig));
+    const add=src[k].map(x=>({n:String(x.n||'').slice(0,30),m:+x.m||0,t:x.t})).filter(e=>e.n&&e.m>0&&!have.has(sig(e)));
+    if(add.length){days[k]=[...cur,...add];added+=add.length;touched.push(k)}
+  }
+  saveLocal();touched.forEach(k=>persist(k));render();
+  toast(added?`恢复了 ${added} 条记录`:'没有新记录需要恢复');
+}
+$('bkFile').addEventListener('change',e=>{
+  const f=e.target.files[0];if(!f)return;
+  f.text().then(restore);e.target.value='';
+});
+$('bkRestore').addEventListener('click',()=>{const s=$('bkText').value;if(s.trim()){restore(s);$('bkText').value=''}});
 
 (async()=>{
   try{
