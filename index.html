@@ -61,10 +61,11 @@ li .m{font-weight:700;white-space:nowrap}
 .x{width:44px;height:44px;border:0;background:none;color:var(--mut);font-size:20px;cursor:pointer;border-radius:10px}
 .empty{color:var(--mut);padding:8px 0}
 .note{font-size:13px;color:var(--mut);text-align:center;margin-top:8px}
-.bk summary{cursor:pointer;font-weight:700;min-height:28px;list-style-position:inside}
+.acct summary,.bk summary{cursor:pointer;font-weight:700;min-height:28px;list-style-position:inside}
 .hint{font-size:14px;color:var(--mut);margin:12px 0 8px}
 .bkrow{display:flex;flex-wrap:wrap;gap:8px}
 .sec{min-height:44px;padding:0 16px;border-radius:12px;border:1.5px solid var(--ink);background:var(--bg);cursor:pointer;display:inline-flex;align-items:center;font-size:15px}
+.half{flex:1 1 140px;width:auto;justify-content:center;font-size:16px;min-height:48px}
 .sec.wide{width:100%;justify-content:center;margin-top:8px}
 .file{position:relative;overflow:hidden}.file input{position:absolute;inset:0;opacity:0;cursor:pointer}
 textarea{width:100%;font:14px/1.4 ui-monospace,monospace;border:1.5px solid var(--line);border-radius:12px;padding:10px;background:var(--bg);color:var(--ink);margin-top:10px;font-size:16px}
@@ -83,6 +84,23 @@ textarea{width:100%;font:14px/1.4 ui-monospace,monospace;border:1.5px solid var(
     <div class="st"><b id="sMonth">0</b><span>本月练了几天</span></div>
     <div class="st"><b id="sToday">0</b><span>今天分钟</span></div>
   </div>
+
+  <details class="card acct" id="acct">
+    <summary id="acSum">☁ 开启同步</summary>
+    <div id="acForm">
+      <p class="hint">起一个用户名和密码。手机和电脑都用它登录，就能看到同一份记录。这台设备上已有的记录会自动合并进去。</p>
+      <input id="acU" placeholder="用户名" autocomplete="username" autocapitalize="off" maxlength="30">
+      <input id="acP" type="password" placeholder="密码（至少 4 位）" autocomplete="current-password" style="margin-top:8px">
+      <div class="bkrow" style="margin-top:10px">
+        <button class="go half" id="acIn">登录</button>
+        <button class="sec half" id="acReg">注册新用户名</button>
+      </div>
+    </div>
+    <div id="acOn" hidden>
+      <p class="hint">已登录 <b id="acName"></b>。在别的设备上用同一个用户名登录就能同步。</p>
+      <button class="sec" id="acOut">退出登录</button>
+    </div>
+  </details>
 
   <section class="card" aria-label="记录">
     <p class="lab"><span id="forDay">记到：今天</span></p>
@@ -141,7 +159,6 @@ let days={};          // 'YYYY-MM-DD' -> [{n,m,t}]
 let sel=key(new Date());
 let view=new Date();view.setDate(1);
 let pickN='',pickM=15;
-let db=null,uid=null,useLocal=true;
 
 function loadLocal(){try{days=JSON.parse(localStorage.getItem('workout-days')||'{}')}catch(e){days={}}}
 function saveLocal(){try{localStorage.setItem('workout-days',JSON.stringify(days))}catch(e){}}
@@ -199,16 +216,87 @@ function render(){renderPick();renderStats();renderCal();renderList()}
 
 let tt;function toast(s){$('toast').textContent=s;$('toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>$('toast').classList.remove('on'),1600)}
 
-const writing={};
+// ---- cloud sync (Supabase, username + password) ----
+const SB_URL='https://ayofnnxlkmcvkxebsjog.supabase.co', SB_KEY='sb_publishable_-muoGTE82XbjOw6pfmNHrw_3VrE_uhU';
+let acct=null;try{acct=JSON.parse(localStorage.getItem('workout-acct')||'null')}catch(e){}
+let dirty=new Set();try{dirty=new Set(JSON.parse(localStorage.getItem('workout-dirty')||'[]'))}catch(e){}
+const saveDirty=()=>{try{localStorage.setItem('workout-dirty',JSON.stringify([...dirty]))}catch(e){}};
+async function rpc(fn,body){
+  const h={'Content-Type':'application/json',apikey:SB_KEY};
+  if(!SB_KEY.startsWith('sb_'))h.Authorization='Bearer '+SB_KEY;
+  const r=await fetch(SB_URL+'/rest/v1/rpc/'+fn,{method:'POST',headers:h,body:JSON.stringify(body)});
+  const t=await r.text();let j=null;try{j=t?JSON.parse(t):null}catch(e){}
+  if(!r.ok){const err=new Error((j&&j.message)||('HTTP '+r.status));err.bad=/bad login/.test(t);throw err}
+  return j;
+}
+const clean=L=>(Array.isArray(L)?L:[]).map(x=>({n:String(x.n||'').slice(0,30),m:+x.m||0,t:x.t})).filter(e=>e.n&&e.m>0);
+let flushing=null;
+async function flush(){
+  if(!acct)return;
+  if(flushing)return flushing;
+  flushing=(async()=>{
+    for(const k of [...dirty]){
+      await rpc('wk_put',{u:acct.u,p:acct.p,d:k,its:days[k]||[]});
+      dirty.delete(k);saveDirty();
+    }
+  })().finally(()=>{flushing=null});
+  return flushing;
+}
+function setStatus(t){$('sync').textContent=t;renderAcct()}
+async function pull(){
+  if(!acct)return;
+  try{
+    await flush();
+    const rows=await rpc('wk_get',{u:acct.u,p:acct.p})||[];
+    const next={};rows.forEach(r=>{const L=clean(r.items);if(L.length)next[r.day]=L});
+    dirty.forEach(k=>{if(days[k])next[k]=days[k];else delete next[k]});
+    days=next;saveLocal();render();setStatus('已同步 ✓ 手机电脑都能看');
+  }catch(e){
+    if(e.bad){acct=null;localStorage.removeItem('workout-acct');setStatus('登录失效，请重新登录')}
+    else setStatus('暂时连不上，记录先存在本机，联网后会自动同步');
+    console.warn(e);
+  }
+}
 async function persist(k){
   saveLocal();
-  if(useLocal||!db)return;
-  while(writing[k])await writing[k];
-  const ref=db.collection('data/users/'+uid).doc(k);
-  const L=days[k]||[];
-  writing[k]=(L.length?ref.set({items:L}):ref.delete()).catch(e=>{toast('没存上，稍后再试');console.warn(e)}).finally(()=>{writing[k]=null});
-  await writing[k];
+  if(!acct)return;
+  dirty.add(k);saveDirty();
+  try{await flush();setStatus('已同步 ✓ 手机电脑都能看')}
+  catch(e){setStatus('暂时连不上，记录先存在本机，联网后会自动同步');console.warn(e)}
 }
+async function login(register){
+  const u=$('acU').value.trim().toLowerCase(),p=$('acP').value;
+  if(u.length<2||p.length<4){toast('用户名至少 2 个字，密码至少 4 位');return}
+  $('acIn').disabled=$('acReg').disabled=true;
+  try{
+    if(register){const ok=await rpc('wk_register',{u,p});if(!ok){toast('这个用户名已经有人用了');return}}
+    const rows=await rpc('wk_get',{u,p})||[];
+    acct={u,p};localStorage.setItem('workout-acct',JSON.stringify(acct));
+    // first login on this device: merge local records into the account
+    const remote={};rows.forEach(r=>{const L=clean(r.items);if(L.length)remote[r.day]=L});
+    const sig=e=>e.n+'|'+e.m+'|'+(e.t||'');
+    for(const k of Object.keys(days)){
+      const R=remote[k]||[],have=new Set(R.map(sig)),add=days[k].filter(e=>!have.has(sig(e)));
+      if(add.length){remote[k]=[...R,...add];dirty.add(k)}
+    }
+    days=remote;saveLocal();saveDirty();render();
+    $('acP').value='';$('acct').open=false;
+    await flush();setStatus('已同步 ✓ 手机电脑都能看');
+    toast(register?'注册好了，已开启同步':'登录成功，已同步');
+  }catch(e){toast(e.bad?'用户名或密码不对':'连不上服务器，请稍后再试');console.warn(e)}
+  finally{$('acIn').disabled=$('acReg').disabled=false}
+}
+function renderAcct(){
+  $('acSum').textContent=acct?'☁ 已开启同步 · '+acct.u:'☁ 开启同步（手机和电脑看同一份记录）';
+  $('acForm').hidden=!!acct;$('acOn').hidden=!acct;
+  if(acct)$('acName').textContent=acct.u;
+}
+$('acIn').addEventListener('click',()=>login(false));
+$('acReg').addEventListener('click',()=>login(true));
+$('acP').addEventListener('keydown',e=>{if(e.key==='Enter')login(false)});
+$('acOut').addEventListener('click',()=>{acct=null;localStorage.removeItem('workout-acct');dirty.clear();saveDirty();setStatus('已退出，记录保存在这台设备上')});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pull()});
+window.addEventListener('online',()=>pull());
 
 $('acts').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;pickN=b.dataset.a;$('name').value='';const lm=lastMin(pickN);if(lm)pickM=lm;renderPick()});
 $('mins').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;pickM=+b.dataset.m;renderPick()});
@@ -262,23 +350,8 @@ $('bkFile').addEventListener('change',e=>{
 });
 $('bkRestore').addEventListener('click',()=>{const s=$('bkText').value;if(s.trim()){restore(s);$('bkText').value=''}});
 
-(async()=>{
-  try{
-    db=window.claude&&await window.claude.use('db');
-    const u=window.claude&&await window.claude.use('user');
-    uid=u&&await u.id();
-  }catch(e){db=null}
-  if(!db||!uid){$('sync').textContent='记录保存在这台设备上';return}
-  const timer=setTimeout(()=>{$('sync').textContent='暂时连不上，先存在本机'},10000);
-  db.collection('data/users/'+uid).onSnapshot(s=>{
-    if(!s.metadata.fromCache){clearTimeout(timer);$('sync').textContent='已同步，手机电脑都能看'}
-    const local=days;const next={};
-    s.docs.forEach(d=>{const v=d.data();if(v&&Array.isArray(v.items))next[d.id]=v.items.map(x=>({n:String(x.n||''),m:+x.m||0,t:x.t}))});
-    if(useLocal){useLocal=false;  // first load: push any device-only days up once
-      for(const k of Object.keys(local))if(!next[k]){next[k]=local[k];days=next;persist(k)}}
-    days=next;saveLocal();render();
-  },e=>{clearTimeout(timer);useLocal=true;$('sync').textContent='记录保存在这台设备上';console.warn(e)});
-})();
+renderAcct();
+if(acct){setStatus('正在同步…');pull()}else setStatus('记录保存在这台设备上，登录后可以手机电脑同步');
 }
 </script>
 </body>
